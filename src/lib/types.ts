@@ -3,7 +3,7 @@ import type { RootKind } from "@/lib/utils/bookmark-roots";
 // ─── Core Types ────────────────────────────────────────────────────────────
 
 export type DataType = "bookmarks" | "history" | "sessions" | "extensions";
-export type BackendType = "gdrive" | "webdav" | "github" | "gitea" | "dropbox";
+export type BackendType = "gdrive" | "webdav" | "github" | "gitea" | "dropbox" | "s3";
 export type SyncStatus = "idle" | "syncing" | "success" | "error" | "conflict";
 export type ConflictStrategy = "lww" | "prefer-local" | "prefer-remote" | "manual";
 
@@ -211,6 +211,24 @@ export interface CreatedRecord {
 }
 
 /**
+ * The `dateAdded` a peer gave a bookmark that a merge created on THIS device.
+ *
+ * The browser stamps a created bookmark with the moment of the create, and `dateAdded` is what
+ * every device compares a deletion against. A copy made from a peer's file read just before
+ * that peer deleted the bookmark therefore looked newer than the deletion: the deleting device
+ * took the bookmark back from the copy, and this device refused the deletion. The merge and the
+ * export read the peer's date in place of the browser's for as long as the bookmark is the one
+ * the merge made. Local-only, by local id; `url` is what it was created under, so a URL edit
+ * ends it, and a bookmark added again by hand is a new id with its own date.
+ */
+export interface MergeDateRecord {
+  id: string;
+  url: string;
+  dateAdded: number; // epoch ms, the peer's
+  at: number;        // epoch ms, when the merge created it; the record expires with the tombstone TTL
+}
+
+/**
  * A bookmark a PEER's deletion removed here, for the mass-delete guard's window (#41).
  *
  * The guard used to judge each merge on its own, so a deletion that arrived in several
@@ -382,6 +400,20 @@ export interface BackendConfig {
   // re-uploads into it instead of trusting checksums recorded for the old one.
   dropbox?: {
     account?: string;
+  };
+  // S3 and S3-compatible storage (#52): Amazon S3, MinIO, RustFS, Cloudflare R2, Backblaze
+  // B2, Wasabi. Signed with SigV4 (`s3-sigv4.ts`); see `s3-backend.ts` for how an endpoint,
+  // the bucket and path-style addressing become a URL.
+  s3?: {
+    endpoint?: string; // e.g. "https://s3.example.com"; empty means Amazon S3 in `region`
+    region?: string; // empty means the one the endpoint implies, else "us-east-1"
+    bucket?: string;
+    prefix?: string; // the folder in the bucket, default "konode"; "" is the bucket's root
+    accessKeyId?: string;
+    secretAccessKey?: string;
+    // host/bucket rather than bucket.host. Unset means on for a custom endpoint and off for
+    // Amazon S3, which is what each expects.
+    pathStyle?: boolean;
   };
 }
 
